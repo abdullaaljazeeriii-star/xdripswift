@@ -2,13 +2,62 @@ name: 4. Build xDrip4iOS
 run-name: Build xDrip4iOS (${{ github.ref_name }})
 on:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: Compile and check all targets without signing or uploading
+        type: boolean
+        default: false
 
 # Manual build of the selected revision. No fork sync or public IPA artifacts.
 permissions:
   contents: read
 
 jobs:
+  compile:
+    name: Verify unsigned archive
+    if: inputs.check_only
+    timeout-minutes: 30
+    runs-on: macos-26-intel
+    steps:
+      - name: Select Xcode version
+        run: "sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer"
+
+      - name: Checkout Repo for building
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Compile and verify iOS and watchOS products without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/xdrip.xcarchive"
+          xcodebuild -quiet archive -project xdrip.xcodeproj -scheme xdrip \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$archive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM=CHECKONLY1
+          python3 - "$archive" <<'PYTHON'
+          from pathlib import Path
+          import plistlib,sys
+          base = Path(sys.argv[1]) / "Products/Applications"
+          products = [p for p in base.rglob("*") if p.suffix in (".appex", ".app") and p.is_dir()]
+          apps = [p for p in products if p.parent == base]
+          assert len(apps) == 1, "Expected an iOS app"
+          def identifier(p):
+              meta = plistlib.loads((p / "Info.plist").read_bytes())
+              assert (p / meta["CFBundleExecutable"]).is_file(), "Missing binary"
+              return meta["CFBundleIdentifier"]
+          root = identifier(apps[0])
+          expected = {"", ".xDripWidget", ".xDripNotificationContextExtension", ".watchkitapp",
+                      ".watchkitapp.xDripWatchComplication"}
+          assert {identifier(p) for p in products} == {root + s for s in expected}, "Unexpected set of targets"
+          print("Verified the app and four extensions. This archive was not signed or uploaded.")
+          PYTHON
+
   validate:
+    if: ${{ !inputs.check_only }}
     name: Validate
     uses: ./.github/workflows/validate_secrets.yml
     secrets: inherit
