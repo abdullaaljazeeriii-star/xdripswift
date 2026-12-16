@@ -17,7 +17,7 @@ jobs:
     name: Verify unsigned archive
     if: inputs.check_only
     timeout-minutes: 30
-    runs-on: macos-26-intel
+    runs-on: macos-26
     steps:
       - name: Select Xcode version
         run: "sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer"
@@ -65,7 +65,7 @@ jobs:
   build:
     name: Build
     needs: validate
-    runs-on: macos-26-intel
+    runs-on: macos-26
     steps:
       - name: Select Xcode version
         run: "sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer"
